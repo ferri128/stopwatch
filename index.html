@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="스톱워치만들기">
+  <meta name="theme-color" content="#000000">
+  <title>스톱워치만들기</title>
+  <style>
+    @font-face {
+      font-family: "Digital Clock";
+      src: url("https://cdn.jsdelivr.net/npm/dseg@0.46.0/fonts/DSEG7-Classic/DSEG7Classic-Bold.woff2") format("woff2");
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body { width: 100%; height: 100%; background: #000; overscroll-behavior: none; }
+
+    body {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      color: #fff;
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    .display {
+      display: inline-flex;
+      align-items: baseline;
+      flex-shrink: 0;
+      font-family: "Digital Clock", Consolas, monospace;
+      font-size: min(18vw, 65vh);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.3;
+      white-space: nowrap;
+    }
+
+    .milliseconds { font-size: 0.45em; margin-left: 0.06em; }
+  </style>
+</head>
+<body>
+  <main class="display" id="display" role="timer" aria-live="off"><span id="whole">00:00</span><span class="milliseconds" id="fraction">.00</span></main>
+
+  <script>
+    let startTime = 0;
+    let elapsedTime = 0;
+    let timerInterval = null;
+    let isRunning = false;
+    let wholeLength = 5;
+    let wakeLock = null;
+    let wakeLockPending = false;
+
+    const display = document.getElementById('display');
+    const whole = document.getElementById('whole');
+    const fraction = document.getElementById('fraction');
+    const pad = (number) => String(number).padStart(2, '0');
+    // Date.now() keeps counting while an iPad sleeps; performance.now() does not on iOS.
+    const now = () => Date.now();
+
+    async function syncWakeLock() {
+      if (!isRunning || document.visibilityState !== 'visible') {
+        const currentLock = wakeLock;
+        wakeLock = null;
+        if (currentLock) {
+          try { await currentLock.release(); } catch (error) { console.warn('Screen wake lock release failed:', error); }
+        }
+        return;
+      }
+
+      if (!('wakeLock' in navigator) || wakeLock || wakeLockPending) return;
+      wakeLockPending = true;
+      try {
+        const requestedLock = await navigator.wakeLock.request('screen');
+        if (!isRunning || document.visibilityState !== 'visible') {
+          await requestedLock.release();
+          return;
+        }
+        wakeLock = requestedLock;
+        requestedLock.addEventListener('release', () => {
+          if (wakeLock === requestedLock) wakeLock = null;
+        });
+      } catch (error) {
+        console.warn('Screen wake lock unavailable:', error);
+      } finally {
+        wakeLockPending = false;
+      }
+    }
+
+    function fitDisplay() {
+      display.style.fontSize = '100px';
+      const bounds = display.getBoundingClientRect();
+      const size = 100 * Math.min(window.innerWidth * 0.94 / bounds.width, window.innerHeight * 0.82 / bounds.height);
+      display.style.fontSize = `${Math.max(1, Math.floor(size))}px`;
+    }
+
+    function updateDisplay() {
+      const currentTime = Math.max(0, isRunning ? now() - startTime + elapsedTime : elapsedTime);
+      const totalSeconds = Math.floor(currentTime / 1000);
+      const hours = Math.floor(totalSeconds / 3600);
+      const minutes = Math.floor(totalSeconds / 60) % 60;
+      const seconds = pad(totalSeconds % 60);
+      const wholeText = hours > 0 ? `${pad(hours)}:${pad(minutes)}:${seconds}` : `${pad(minutes)}:${seconds}`;
+      whole.textContent = wholeText;
+      fraction.textContent = `.${pad(Math.floor((currentTime % 1000) / 10))}`;
+      if (wholeText.length !== wholeLength) {
+        wholeLength = wholeText.length;
+        fitDisplay();
+      }
+    }
+
+    function toggleStartStop() {
+      if (isRunning) {
+        elapsedTime = Math.max(0, elapsedTime + now() - startTime);
+        isRunning = false;
+        clearInterval(timerInterval);
+        timerInterval = null;
+      } else {
+        startTime = now();
+        isRunning = true;
+        timerInterval = setInterval(updateDisplay, 10);
+      }
+      updateDisplay();
+      syncWakeLock();
+    }
+
+    // pointerdown reacts the instant a finger, pencil or mouse touches the screen.
+    document.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      event.preventDefault();
+      toggleStartStop();
+    });
+    document.addEventListener('contextmenu', (event) => event.preventDefault());
+    document.addEventListener('gesturestart', (event) => event.preventDefault());
+    document.addEventListener('keydown', (event) => {
+      if (event.code === 'Space') {
+        event.preventDefault();
+        if (!event.repeat) toggleStartStop();
+      }
+    });
+
+    window.addEventListener('resize', fitDisplay);
+    window.addEventListener('orientationchange', () => setTimeout(fitDisplay, 300));
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', fitDisplay);
+    document.addEventListener('visibilitychange', () => {
+      updateDisplay();
+      syncWakeLock();
+    });
+    document.fonts.ready.then(fitDisplay);
+    fitDisplay();
+  </script>
+</body>
+</html>
