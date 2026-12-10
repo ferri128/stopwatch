@@ -52,10 +52,35 @@
     }
 
     .milliseconds { font-size: 0.45em; margin-left: 0.06em; }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    #set-time { position: fixed; bottom: max(16px, env(safe-area-inset-bottom)); padding: 10px 16px; border: 1px solid #555; border-radius: 24px; background: #111; color: #ddd; font: 15px system-ui, sans-serif; }
+    dialog { margin: auto; width: min(360px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow: auto; padding: 24px; border: 1px solid #555; border-radius: 20px; background: #191919; color: #fff; font: 16px system-ui, sans-serif; cursor: default; touch-action: auto; }
+    dialog::backdrop { background: #000b; }
+    dialog h1 { font-size: 21px; margin-bottom: 12px; }
+    dialog p { color: #bbb; line-height: 1.5; margin-bottom: 20px; }
+    .time-fields, .actions { display: flex; gap: 12px; }
+    .time-fields label { flex: 1; min-width: 0; }
+    .time-fields input { display: block; width: 100%; margin: 8px 0 24px; padding: 12px 6px; border: 1px solid #777; border-radius: 8px; background: #000; color: #fff; text-align: center; font-size: 22px; user-select: text; }
+    .actions button { flex: 1; min-height: 44px; border: 1px solid #777; border-radius: 8px; background: #292929; color: #fff; }
+    .actions button[type="submit"] { background: #fff; color: #000; }
   </style>
 </head>
 <body>
   <main class="display" id="display" role="timer" aria-live="off"><span id="whole">00:00</span><span class="milliseconds" id="fraction">.00</span></main>
+  <button id="set-time" type="button">시작 시간 설정</button>
+  <dialog id="time-dialog" aria-labelledby="time-title">
+    <form id="time-form">
+      <h1 id="time-title">시작 시간 설정</h1>
+      <p>설정한 시간부터 위로 셉니다.<br>적용 후 화면을 누르면 시작합니다.</p>
+      <div class="time-fields">
+        <label>시간<input id="hours" type="number" inputmode="numeric" min="0" max="999" step="1" value="0" required></label>
+        <label>분<input id="minutes" type="number" inputmode="numeric" min="0" max="59" step="1" value="0" required></label>
+        <label>초<input id="seconds" type="number" inputmode="numeric" min="0" max="59" step="1" value="0" required></label>
+      </div>
+      <div class="actions"><button type="button" id="cancel-time">취소</button><button type="submit">적용</button></div>
+    </form>
+  </dialog>
 
   <script>
     let startTime = 0;
@@ -69,6 +94,9 @@
     const display = document.getElementById('display');
     const whole = document.getElementById('whole');
     const fraction = document.getElementById('fraction');
+    const timeDialog = document.getElementById('time-dialog');
+    const timeFields = ['hours', 'minutes', 'seconds'].map(id => document.getElementById(id));
+    let configuredTime = 0;
     const pad = (number) => String(number).padStart(2, '0');
     // Date.now() keeps counting while an iPad sleeps; performance.now() does not on iOS.
     const now = () => Date.now();
@@ -105,7 +133,7 @@
     function fitDisplay() {
       display.style.fontSize = '100px';
       const bounds = display.getBoundingClientRect();
-      const size = 100 * Math.min(window.innerWidth * 0.94 / bounds.width, window.innerHeight * 0.82 / bounds.height);
+      const size = 100 * Math.min(window.innerWidth * 0.94 / bounds.width, Math.max(1, window.innerHeight - 128) / bounds.height);
       display.style.fontSize = `${Math.max(1, Math.floor(size))}px`;
     }
 
@@ -139,8 +167,29 @@
       syncWakeLock();
     }
 
+    document.getElementById('set-time').addEventListener('click', () => {
+      if (isRunning) toggleStartStop();
+      const totalSeconds = configuredTime / 1000;
+      timeFields[0].value = Math.floor(totalSeconds / 3600);
+      timeFields[1].value = Math.floor(totalSeconds / 60) % 60;
+      timeFields[2].value = totalSeconds % 60;
+      timeDialog.showModal();
+    });
+    document.getElementById('cancel-time').addEventListener('click', () => timeDialog.close());
+    document.getElementById('time-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!event.target.reportValidity()) return;
+      const [hours, minutes, seconds] = timeFields.map(field => Number(field.value));
+      configuredTime = (hours * 3600 + minutes * 60 + seconds) * 1000;
+      elapsedTime = configuredTime;
+      updateDisplay();
+      timeDialog.close();
+      document.activeElement.blur();
+    });
+
     // pointerdown reacts the instant a finger, pencil or mouse touches the screen.
     document.addEventListener('pointerdown', (event) => {
+      if (timeDialog.open || event.target.closest('button, input, dialog')) return;
       if (!event.isPrimary || event.button !== 0) return;
       event.preventDefault();
       toggleStartStop();
@@ -148,6 +197,7 @@
     document.addEventListener('contextmenu', (event) => event.preventDefault());
     document.addEventListener('gesturestart', (event) => event.preventDefault());
     document.addEventListener('keydown', (event) => {
+      if (timeDialog.open || event.target.closest('button, input, dialog')) return;
       if (event.code === 'Space') {
         event.preventDefault();
         if (!event.repeat) toggleStartStop();
