@@ -176,6 +176,7 @@
       timeDialog.showModal();
     });
     document.getElementById('cancel-time').addEventListener('click', () => timeDialog.close());
+    timeDialog.addEventListener('close', () => document.activeElement.blur());
     document.getElementById('time-form').addEventListener('submit', (event) => {
       event.preventDefault();
       if (!event.target.reportValidity()) return;
@@ -192,6 +193,7 @@
       if (timeDialog.open || event.target.closest('button, input, dialog')) return;
       if (!event.isPrimary || event.button !== 0) return;
       event.preventDefault();
+      document.activeElement.blur();
       toggleStartStop();
     });
     document.addEventListener('contextmenu', (event) => event.preventDefault());
